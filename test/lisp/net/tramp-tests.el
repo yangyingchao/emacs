@@ -70,6 +70,7 @@
 
 (declare-function edebug-mode "edebug")
 (declare-function project-mode-line-format "project")
+(declare-function tramp-bundle-read-file-names "tramp-sh")
 (declare-function tramp-check-remote-uname "tramp-sh")
 (declare-function tramp-file-name-with-sudo "tramp-cmds")
 (declare-function tramp-find-executable "tramp-sh")
@@ -6841,17 +6842,23 @@ INPUT, if non-nil, is a string sent to the process."
 	       this-shell-command-to-string
 	       "printenv | grep -v PS1 | grep -v _="))))))
 
-      ;; Handle looooong environment variables.  Bug#80783.
+      ;; Handle looooong environment variables.  (Bug#80783, Bug#82086).
       ;; FIXME: Make it also work in the synchronous case.
       (unless (or (eq this-shell-command-to-string 'shell-command-to-string)
 		  (tramp-direct-async-process-p)
                   (tramp--test-macos-p))
-	(let* ((bad (concat envvar "=" (make-string 2024 ?x)))
+	(let* ((long (concat (make-string 2024 ?x) "==="))
+	       (bad (concat envvar "=" long))
 	       (process-environment
 		(cl-list* bad bad bad bad process-environment)))
 	  (should
 	   (string-match-p
-	    "foo" (funcall this-shell-command-to-string "echo foo"))))))))
+	    "foo" (funcall this-shell-command-to-string "echo foo")))
+	  (should
+	   (string-match-p
+	    long
+	    (funcall
+	     this-shell-command-to-string (concat "echo $" envvar)))))))))
 
 (tramp--test-deftest-direct-async-process tramp-test33-environment-variables)
 
@@ -7065,9 +7072,10 @@ INPUT, if non-nil, is a string sent to the process."
 
 (tramp--test-deftest-direct-async-process tramp-test35-exec-path)
 
-;; This test is inspired by Bug#33781.
+;; This test is inspired by Bug#33781 and Bug#82027.
 (ert-deftest tramp-test35-remote-path ()
-  "Check loooong `tramp-remote-path'."
+  "Check loooong `tramp-remote-path'.
+Check also tilde and environment variable expansion."
   :tags '(:expensive-test)
   (skip-unless (tramp--test-enabled))
   (skip-unless (tramp--test-supports-environment-variables-p))
@@ -7094,6 +7102,31 @@ INPUT, if non-nil, is a string sent to the process."
           (tramp-cleanup-connection tramp-test-vec 'keep-debug 'keep-password)
           (should (equal (exec-path) (cons "/" orig-exec-path)))
           (setq tramp-remote-path orig-tramp-remote-path)
+
+	  ;; There is no $HOME in batch mode.
+	  (when (and (tramp--test-mock-p) (getenv "USER") (null noninteractive))
+	    ;; "~/" and "$VARIABLE" are expanded.  We test it with the
+	    ;; "mock" method, because we know there how "~/" and
+	    ;; "$USER" are expanded.
+	    (dolist (item
+		     `("~/"
+		       ,(file-name-concat
+			 (file-name-directory (expand-file-name "~")) "$USER/")))
+	      (setq tramp-remote-path  (cons item tramp-remote-path))
+              (tramp-cleanup-connection
+	       tramp-test-vec 'keep-debug 'keep-password)
+              (should
+	       (equal (exec-path) (cons (expand-file-name "~") orig-exec-path)))
+              (setq tramp-remote-path orig-tramp-remote-path))
+
+	    ;; "~/" and "$VARIABLE" expansion shall happen only for
+	    ;; file names with no other special characters.
+	    (dolist (item '("~/xx," "/,$USER"))
+              (should
+	       (member
+		item
+		(tramp-bundle-read-file-names
+		 tramp-test-vec `(,item) 'expand)))))
 
           ;; We make a super long `tramp-remote-path'.
 	  (unless (tramp--test-container-oob-p)

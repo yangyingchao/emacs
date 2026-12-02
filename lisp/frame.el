@@ -89,7 +89,7 @@ handles the corresponding kind of display.")
     "scroll-bar-background" "scroll-bar-foreground" "scroll-bar-height"
     "scroll-bar-width" "shaded" "skip-taskbar" "snap-width" "sticky"
     "tab-bar-lines" "title" "tool-bar-lines" "tool-bar-position" "top"
-    "top-visible" "tty-color-mode" "undecorated" "unspittable"
+    "top-visible" "tty-color-mode" "undecorated" "unsplittable"
     "use-frame-synchronization" "user-position" "user-size"
     "vertical-scroll-bars" "visibility" "wait-for-wm" "width" "z-group")
   "List of special frame parameters that makes sense to customize.")
@@ -438,9 +438,6 @@ This function runs the abnormal hook `move-frame-functions'."
 	      ;; because that would override explicit user resizing.
 	      (setq initial-frame-alist
 		    (frame-remove-geometry-params initial-frame-alist))))
-	;; Copy the environment of the Emacs process into the new frame.
-	(set-frame-parameter frame-initial-frame 'environment
-			     (frame-parameter terminal-frame 'environment))
 	;; At this point, we know that we have a frame open, so we
 	;; can delete the terminal frame.
 	(delete-frame terminal-frame)
